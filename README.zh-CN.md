@@ -33,6 +33,8 @@ Sky Force Anniversary\
 
 可以使用英文菜单，也可以直接编辑与程序同目录的 `SkyForceAnniversaryTools.ini`。保留 `[SkyForceAnniversaryTools]` 节名。概率填写整数，例如 `25` 代表 25%，`Default` 使用游戏原有概率。
 
+保存一项设置后，菜单会显示更新后的值，可以继续修改其他设置。选择 `0` 退出。
+
 | 菜单 | INI 键 | 可填值 | 生效时机 |
 | --- | --- | --- | --- |
 | `3` | `PilotCount` | `1`–`20` | 下次开始战役第 1 关时生成对应数量的虚拟飞行员 |
@@ -42,6 +44,8 @@ Sky Force Anniversary\
 | `7` | `CardStage` | `1`–`9` 或 `All` | 下次开始战役关卡。`All` 将自定义掉率应用到所有战役关卡 |
 
 要推进 **Party Animal**，进入战役第 1 关，在游戏里逐个救援出现的虚拟飞行员。
+
+自定义掉率在击破可掉卡的箱子时生效。只有当前关卡和难度还有未收集的卡片时才会掉落，每局最多掉一张。拾取卡片并完成关卡后，游戏才会将它记入收藏。启用自定义掉率时，关卡开始后可在 `Sky Force Anniversary_Data\output_log.txt` 查看符合条件的卡片数量。
 
 ## 恢复原版与移动安装位置
 
@@ -67,10 +71,10 @@ Sky Force Anniversary\
 
 ## 从源码发布 Native AOT
 
-构建机需要 .NET 11 SDK，以及 Visual Studio 的「使用 C++ 的桌面开发」工作负载和 Windows SDK。在工具目录中运行以下命令。[Microsoft Native AOT 文档](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/?tabs=windows)
+构建机需要 .NET 11 SDK，以及 Visual Studio 的「使用 C++ 的桌面开发」工作负载和 Windows SDK。在包含 `source` 子目录的源码项目根目录中运行以下命令。[Microsoft Native AOT 文档](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/?tabs=windows)
 
 ```powershell
 dotnet publish '.\source\SkyForceAnniversaryTools.csproj' -c Release -r win-x64 -o '.\publish'
 ```
 
-将 `publish` 中的 `SkyForceAnniversaryTools.exe` 放入工具目录。构建时 Mono.Cecil 会报告调试符号解析相关的裁剪警告。游戏补丁流程无需读写调试符号。
+将 `publish` 中的 `SkyForceAnniversaryTools.exe` 放入 `Sky Force Anniversary_Data` 下的工具安装目录。构建时 Mono.Cecil 会报告调试符号解析相关的裁剪警告。游戏补丁流程无需读写调试符号。

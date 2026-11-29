@@ -33,6 +33,8 @@ Sky Force Anniversary\
 
 Use the menu or edit `SkyForceAnniversaryTools.ini` next to the executable. Keep the `[SkyForceAnniversaryTools]` section name. Enter chances as whole numbers, so `25` means 25%. `Default` uses the game's original odds.
 
+After saving a setting, the menu shows the updated values and accepts another change. Select `0` to exit.
+
 | Menu | INI key | Values | When it takes effect |
 | --- | --- | --- | --- |
 | `3` | `PilotCount` | `1`–`20` | The next time you start campaign Stage 1 |
@@ -42,6 +44,8 @@ Use the menu or edit `SkyForceAnniversaryTools.ini` next to the executable. Keep
 | `7` | `CardStage` | `1`–`9` or `All` | The next time you start a campaign stage. `All` applies custom odds to every campaign stage. |
 
 To progress toward **Party Animal**, play campaign Stage 1 and rescue the pilots that appear.
+
+The custom card chance applies when you destroy a box that can drop cards. The game needs an uncollected card eligible for that stage and difficulty, and it can drop one card per run. Pick up the card and complete the stage to keep it. When a custom chance is active, `Sky Force Anniversary_Data\output_log.txt` shows the number of eligible cards when the stage starts.
 
 ## Restore, move, or upgrade
 
@@ -67,10 +71,10 @@ Open PowerShell in the folder containing `Sky Force Anniversary.exe`. Run any of
 
 ## Build from source
 
-Install the .NET 11 SDK, the Visual Studio **Desktop development with C++** workload, and the Windows SDK. Run this command from the tool folder. [Microsoft Native AOT documentation](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/?tabs=windows)
+Install the .NET 11 SDK, the Visual Studio **Desktop development with C++** workload, and the Windows SDK. Run this command from the source project's root directory, which contains the `source` folder. [Microsoft Native AOT documentation](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/?tabs=windows)
 
 ```powershell
 dotnet publish '.\source\SkyForceAnniversaryTools.csproj' -c Release -r win-x64 -o '.\publish'
 ```
 
-Copy `SkyForceAnniversaryTools.exe` from `publish` into the tool folder. Mono.Cecil may emit trimming warnings about debug symbol loading. The patching workflow runs without debug symbols.
+Copy `SkyForceAnniversaryTools.exe` from `publish` into the installed tool folder under `Sky Force Anniversary_Data`. Mono.Cecil may emit trimming warnings about debug symbol loading. The patching workflow runs without debug symbols.

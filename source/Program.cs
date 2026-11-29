@@ -11,6 +11,7 @@ internal static class Program
     private const string ProbabilityPatchHash = "48994D680FA0CC28F9AD459B95482F4B260911988F7F4C33C20D359E8AF42BDA";
     private const string StageTargetPatchHash = "84E5F84CDA0E185CC0B4AAB6FBF1C69E6574365A8EF50DAD56F181BC60145D77";
     private const string IniPatchHash = "AE2F45660E4C76C0E73785616F612A4E6E593D23141E724B74C75926A4D8410D";
+    private const string RenamedPatchHash = "B34B095F02A8524F7FFD84A063F01C4DEE211333B367D9E59AE4773D6D1D281B";
 
     private enum Installation { Original, LegacyPatch, CurrentPatch }
     private sealed class ProgramError(string message) : Exception(message) { }
@@ -38,126 +39,173 @@ internal static class Program
                     "vip <0-100|default>, card <0-100|default>, vip-stage <1-9|random>, or card-stage <1-9|all>.");
 
             using var installationLock = new Mutex(false, @"Local\SkyForceAnniversary.PartyAnimalRescue");
-            try
+            string? input = args.Length == 2 ? args[1] : null;
+            Installation RunLocked(string operation, bool showStatus)
             {
-                if (!installationLock.WaitOne(TimeSpan.FromSeconds(5)))
-                    throw new ProgramError($"{ProductName} is already running.");
-            }
-            catch (AbandonedMutexException)
-            {
-                // This process now owns the mutex and can verify the on-disk files.
-            }
-
-            try
-            {
-                Installation state = DetectInstallation(assembly, backup);
-                IniConfiguration.Initialize(configPath, gameData);
-                string config = File.ReadAllText(configPath);
-                if (interactive)
+                return WithInstallationLock(installationLock, () =>
                 {
-                    Console.Title = ProductName;
-                    Console.WriteLine(ProductName);
-                }
-
-                Console.WriteLine(state switch
-                {
-                    Installation.CurrentPatch => "The latest game patch is installed.",
-                    Installation.LegacyPatch => "An older game patch is installed. Update it to use the latest settings.",
-                    _ => "The original game files are in use."
+                    Installation state = DetectInstallation(assembly, backup);
+                    IniConfiguration.Initialize(configPath, gameData);
+                    if (showStatus)
+                        PrintStatus(state, File.ReadAllText(configPath));
+                    RunCommand(operation, assembly, backup, configPath, state, interactive, input);
+                    return state;
                 });
-                int pilotCount = ReadSavedNumber(config, IniConfiguration.PilotCount, RescuePatch.DefaultCount, RescuePatch.MinCount, RescuePatch.MaxCount);
-                Console.WriteLine($"Virtual pilots per run: {pilotCount} (allowed range {RescuePatch.MinCount}-{RescuePatch.MaxCount}).");
-                Console.WriteLine($"VIP appearance chance: {FormatChance(ReadSavedNumber(config, IniConfiguration.VipChance, RescuePatch.DefaultChance, 0, 100))}.");
-                Console.WriteLine($"VIP target stage: {FormatStage(ReadSavedNumber(config, IniConfiguration.VipStage, 0, 1, RescuePatch.LastCampaignStage), "Random unlocked stage")}.");
-                Console.WriteLine($"Card drop chance: {FormatChance(ReadSavedNumber(config, IniConfiguration.CardChance, RescuePatch.DefaultChance, 0, 100))}.");
-                Console.WriteLine($"Card drop target: {FormatStage(ReadSavedNumber(config, IniConfiguration.CardStage, 0, 1, RescuePatch.LastCampaignStage), "All campaign stages")}.");
-
-                if (interactive)
-                {
-                    if (state != Installation.CurrentPatch)
-                        Console.WriteLine("1  Install the latest game patch");
-                    if (state != Installation.Original)
-                        Console.WriteLine("2  Restore the original game files");
-                    Console.WriteLine("3  Set the number of pilots per run");
-                    Console.WriteLine("4  Set VIP appearance chance");
-                    Console.WriteLine("5  Set card drop chance");
-                    Console.WriteLine("6  Set VIP target stage");
-                    Console.WriteLine("7  Set card drop target stage");
-                    Console.WriteLine("Press Enter to exit.");
-                    command = Console.ReadLine()?.Trim() switch
-                    {
-                        "1" => "install",
-                        "2" => "restore",
-                        "3" => "count",
-                        "4" => "vip",
-                        "5" => "card",
-                        "6" => "vip-stage",
-                        "7" => "card-stage",
-                        _ => "status"
-                    };
-                }
-
-                string? input = args.Length == 2 ? args[1] : null;
-                switch (command)
-                {
-                    case "install" when state != Installation.CurrentPatch:
-                        ReplaceAssembly(assembly, backup, state, Installation.CurrentPatch);
-                        break;
-                    case "restore" or "reset" when state != Installation.Original:
-                        ReplaceAssembly(assembly, backup, state, Installation.Original);
-                        break;
-                    case "count":
-                        SetCount(configPath, interactive, input, state);
-                        break;
-                    case "vip":
-                        SetChance(configPath, IniConfiguration.VipChance, interactive, input, state, "VIP appearance chance",
-                            "The change applies the next time you launch the game. Complete Stage 4 first.");
-                        break;
-                    case "card":
-                        SetChance(configPath, IniConfiguration.CardChance, interactive, input, state, "Card drop chance",
-                            "The change applies the next time you start a campaign stage. It applies to boxes that can drop cards.");
-                        break;
-                    case "vip-stage":
-                        SetStage(configPath, IniConfiguration.VipStage, interactive, input, state, "VIP target stage", "Random", "Random unlocked stage",
-                            "The change applies the next time you launch the game. The target stage must be unlocked.");
-                        break;
-                    case "card-stage":
-                        SetStage(configPath, IniConfiguration.CardStage, interactive, input, state, "Card drop target", "All", "All campaign stages",
-                            "The custom card drop chance applies to this selection the next time you start a campaign stage.");
-                        break;
-                }
             }
-            finally
+
+            if (!interactive)
             {
-                installationLock.ReleaseMutex();
+                RunLocked(command, showStatus: true);
+                return 0;
             }
 
-            return 0;
-        }
-        catch (ProgramError error)
-        {
-            Console.Error.WriteLine(error.Message);
-            return 1;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            Console.Error.WriteLine("Access denied. Check your permissions for the game folder.");
-            return 1;
+            Console.Title = ProductName;
+            Console.WriteLine(ProductName);
+            while (true)
+            {
+                Installation state = RunLocked("status", showStatus: true);
+                PrintMenu(state);
+                string? selection = Console.ReadLine()?.Trim();
+                if (selection is null or "0")
+                    return 0;
+                if (selection.Length == 0)
+                    continue;
+
+                string? operation = selection switch
+                {
+                    "1" when state != Installation.CurrentPatch => "install",
+                    "2" when state != Installation.Original => "restore",
+                    "3" => "count",
+                    "4" => "vip",
+                    "5" => "card",
+                    "6" => "vip-stage",
+                    "7" => "card-stage",
+                    _ => null
+                };
+                if (operation == null)
+                {
+                    Console.WriteLine("Invalid option. Choose a number shown in the menu.");
+                    continue;
+                }
+
+                try
+                {
+                    RunLocked(operation, showStatus: false);
+                }
+                catch (Exception error) when (error is ProgramError or IOException or UnauthorizedAccessException)
+                {
+                    PrintError(error);
+                }
+                Console.WriteLine();
+            }
         }
         catch (Exception error)
         {
-            // Exception messages from Windows and .NET may use the system language.
-            Console.Error.WriteLine($"The operation failed ({error.GetType().Name}, error 0x{error.HResult:X8}).");
-            return 1;
-        }
-        finally
-        {
+            PrintError(error);
             if (interactive)
             {
                 Console.WriteLine("Press Enter to close this window.");
                 Console.ReadLine();
             }
+            return 1;
         }
+    }
+
+    private static Installation WithInstallationLock(Mutex installationLock, Func<Installation> action)
+    {
+        try
+        {
+            if (!installationLock.WaitOne(TimeSpan.FromSeconds(5)))
+                throw new ProgramError($"{ProductName} is already running.");
+        }
+        catch (AbandonedMutexException)
+        {
+            // This process now owns the mutex and can verify the on-disk files.
+        }
+
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            installationLock.ReleaseMutex();
+        }
+    }
+
+    private static void PrintStatus(Installation state, string config)
+    {
+        Console.WriteLine(state switch
+        {
+            Installation.CurrentPatch => "The latest game patch is installed.",
+            Installation.LegacyPatch => "An older game patch is installed. Update it to use the latest settings.",
+            _ => "The original game files are in use."
+        });
+        int pilotCount = ReadSavedNumber(config, IniConfiguration.PilotCount, RescuePatch.DefaultCount, RescuePatch.MinCount, RescuePatch.MaxCount);
+        Console.WriteLine($"Virtual pilots per run: {pilotCount} (allowed range {RescuePatch.MinCount}-{RescuePatch.MaxCount}).");
+        Console.WriteLine($"VIP appearance chance: {FormatChance(ReadSavedNumber(config, IniConfiguration.VipChance, RescuePatch.DefaultChance, 0, 100))}.");
+        Console.WriteLine($"VIP target stage: {FormatStage(ReadSavedNumber(config, IniConfiguration.VipStage, 0, 1, RescuePatch.LastCampaignStage), "Random unlocked stage")}.");
+        Console.WriteLine($"Card drop chance: {FormatChance(ReadSavedNumber(config, IniConfiguration.CardChance, RescuePatch.DefaultChance, 0, 100))}.");
+        Console.WriteLine($"Card drop target: {FormatStage(ReadSavedNumber(config, IniConfiguration.CardStage, 0, 1, RescuePatch.LastCampaignStage), "All campaign stages")}.");
+    }
+
+    private static void PrintMenu(Installation state)
+    {
+        if (state != Installation.CurrentPatch)
+            Console.WriteLine("1  Install the latest game patch");
+        if (state != Installation.Original)
+            Console.WriteLine("2  Restore the original game files");
+        Console.WriteLine("3  Set the number of pilots per run");
+        Console.WriteLine("4  Set VIP appearance chance");
+        Console.WriteLine("5  Set card drop chance");
+        Console.WriteLine("6  Set VIP target stage");
+        Console.WriteLine("7  Set card drop target stage");
+        Console.WriteLine("0  Exit");
+        Console.Write("Choose an option: ");
+    }
+
+    private static void RunCommand(string command, string assembly, string backup, string configPath,
+        Installation state, bool interactive, string? input)
+    {
+        switch (command)
+        {
+            case "install" when state != Installation.CurrentPatch:
+                ReplaceAssembly(assembly, backup, state, Installation.CurrentPatch);
+                break;
+            case "restore" or "reset" when state != Installation.Original:
+                ReplaceAssembly(assembly, backup, state, Installation.Original);
+                break;
+            case "count":
+                SetCount(configPath, interactive, input, state);
+                break;
+            case "vip":
+                SetChance(configPath, IniConfiguration.VipChance, interactive, input, state, "VIP appearance chance",
+                    "The change applies the next time you launch the game. Complete Stage 4 first.");
+                break;
+            case "card":
+                SetChance(configPath, IniConfiguration.CardChance, interactive, input, state, "Card drop chance",
+                    "The change applies the next time you start a campaign stage. An uncollected card must be available for the stage and difficulty.");
+                break;
+            case "vip-stage":
+                SetStage(configPath, IniConfiguration.VipStage, interactive, input, state, "VIP target stage", "Random", "Random unlocked stage",
+                    "The change applies the next time you launch the game. The target stage must be unlocked.");
+                break;
+            case "card-stage":
+                SetStage(configPath, IniConfiguration.CardStage, interactive, input, state, "Card drop target", "All", "All campaign stages",
+                    "The change applies the next time you start a campaign stage. An uncollected card must be available for the stage and difficulty.");
+                break;
+        }
+    }
+
+    private static void PrintError(Exception error)
+    {
+        // Exception messages from Windows and .NET may use the system language.
+        Console.Error.WriteLine(error switch
+        {
+            ProgramError => error.Message,
+            UnauthorizedAccessException => "Access denied. Check your permissions for the game folder.",
+            _ => $"The operation failed ({error.GetType().Name}, error 0x{error.HResult:X8})."
+        });
     }
 
     private static int ReadSavedNumber(string config, string key, int fallback, int minimum, int maximum) =>
@@ -257,7 +305,8 @@ internal static class Program
         if (currentHash == OriginalHash)
             return Installation.Original;
 
-        if (hasBackup && (currentHash is LegacyPatchHash or PilotCountPatchHash or ProbabilityPatchHash or StageTargetPatchHash or IniPatchHash))
+        if (hasBackup && (currentHash is LegacyPatchHash or PilotCountPatchHash or ProbabilityPatchHash or
+            StageTargetPatchHash or IniPatchHash or RenamedPatchHash))
             return Installation.LegacyPatch;
         if (hasBackup && currentHash == Convert.ToHexString(SHA256.HashData(RescuePatch.Create(backup))))
             return Installation.CurrentPatch;

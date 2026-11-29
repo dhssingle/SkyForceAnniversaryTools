@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyTitle>Sky Force Anniversary Tools</AssemblyTitle>
     <Product>Sky Force Anniversary Tools</Product>
+    <Version>1.0.1</Version>
     <TargetFramework>net11.0</TargetFramework>
     <PublishAot>true</PublishAot>
     <ImplicitUsings>enable</ImplicitUsings>

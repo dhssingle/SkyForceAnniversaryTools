@@ -22,7 +22,8 @@ internal static partial class RescuePatch
         cards.Fields.Add(cardChance);
         MethodDefinition readCard = AddSettingsReader(module, cards, "ReadPartyAnimalCardChance", IniConfiguration.CardChance, DefaultChance, 0, 100);
         MethodDefinition readCardStage = AddSettingsReader(module, cards, "ReadPartyAnimalCardStage", IniConfiguration.CardStage, 0, 1, LastCampaignStage);
-        MethodDefinition refreshCard = AddCardChanceRefresh(module, cards, cardChance, readCard, readCardStage);
+        MethodReference log = CallIn(Method(manager, "SendWreck"), "UnityEngine.MonoBehaviour", "print");
+        MethodDefinition refreshCard = AddCardChanceRefresh(module, cards, cardChance, readCard, readCardStage, log);
         ILProcessor stage = stageStart.Body.GetILProcessor();
         stage.InsertBefore(stageStart.Body.Instructions[0], stage.Create(OpCodes.Call, refreshCard));
 
@@ -37,6 +38,13 @@ internal static partial class RescuePatch
         atBox.InsertAfter(loadCardSetting, one);
         atBox.InsertAfter(one, percentage);
         atBox.InsertAfter(percentage, atBox.Create(OpCodes.Call, resolveChance));
+        Instruction createCard = rollBox.Body.Instructions.Single(instruction =>
+            instruction.Operand is MethodReference method && method.Name == "CreateRandomCard");
+        Instruction markCardDrop = createCard.Next.Next;
+        atBox.InsertBefore(markCardDrop, atBox.Create(OpCodes.Ldsfld, cardChance));
+        atBox.InsertBefore(markCardDrop, atBox.Create(OpCodes.Brfalse, markCardDrop));
+        atBox.InsertBefore(markCardDrop, atBox.Create(OpCodes.Ldstr, "[SkyForceAnniversaryTools] Card drop created."));
+        atBox.InsertBefore(markCardDrop, atBox.Create(OpCodes.Call, log));
 
         MethodDefinition pickCard = Method(cards, "GetRandomCard");
         MethodDefinition scaleRoll = AddCardRollScaler(module, cards, cardChance, pickCard);
@@ -119,7 +127,7 @@ internal static partial class RescuePatch
     }
 
     private static MethodDefinition AddCardChanceRefresh(ModuleDefinition module, TypeDefinition cards,
-        FieldDefinition cardChance, MethodDefinition readChance, MethodDefinition readStage)
+        FieldDefinition cardChance, MethodDefinition readChance, MethodDefinition readStage, MethodReference log)
     {
         var method = new MethodDefinition("RefreshPartyAnimalCardChance", MethodAttributes.Assembly | MethodAttributes.Static, module.TypeSystem.Void);
         cards.Methods.Add(method);
@@ -146,8 +154,52 @@ internal static partial class RescuePatch
         il.Emit(OpCodes.Br, store);
         il.Append(useDefault);
         il.Append(store);
+        EmitCardEligibilityLog(module, il, cards, cardChance, log);
         il.Emit(OpCodes.Ret);
         return method;
+    }
+
+    private static void EmitCardEligibilityLog(ModuleDefinition module, ILProcessor il, TypeDefinition cards,
+        FieldDefinition cardChance, MethodReference log)
+    {
+        MethodReference getSingleton = Method(cards, "Awake").Body.Instructions
+            .Select(instruction => instruction.Operand).OfType<MethodReference>()
+            .Single(method => method.Name == "get_singleton" && method.DeclaringType.FullName == cards.BaseType.FullName);
+        var isSingletonCreated = new MethodReference("get_IsSingletonCreated", module.TypeSystem.Boolean,
+            getSingleton.DeclaringType);
+        FieldDefinition available = Field(cards, "m_vCardsAvailable");
+        MethodReference getCount = Method(cards, "GetRandomCard").Body.Instructions
+            .Select(instruction => instruction.Operand).OfType<MethodReference>()
+            .Single(method => method.Name == "get_Count" && method.DeclaringType.FullName == available.FieldType.FullName);
+        var concat = new MethodReference("Concat", module.TypeSystem.String, module.TypeSystem.String);
+        concat.Parameters.Add(new ParameterDefinition(module.TypeSystem.Object));
+        concat.Parameters.Add(new ParameterDefinition(module.TypeSystem.Object));
+        var cardManager = new VariableDefinition(cards);
+        il.Body.Variables.Add(cardManager);
+
+        Instruction done = il.Create(OpCodes.Nop);
+        Instruction reportCount = il.Create(OpCodes.Ldstr, "[SkyForceAnniversaryTools] Cards eligible to drop: ");
+        il.Emit(OpCodes.Ldsfld, cardChance);
+        il.Emit(OpCodes.Brfalse, done);
+        il.Emit(OpCodes.Call, isSingletonCreated);
+        il.Emit(OpCodes.Brfalse, done);
+        il.Emit(OpCodes.Call, getSingleton);
+        il.Emit(OpCodes.Stloc, cardManager);
+        il.Emit(OpCodes.Ldloc, cardManager);
+        il.Emit(OpCodes.Ldfld, Field(cards, "m_bActive"));
+        il.Emit(OpCodes.Brtrue, reportCount);
+        il.Emit(OpCodes.Ldstr, "[SkyForceAnniversaryTools] Card drops are locked until Stage 1 is complete.");
+        il.Emit(OpCodes.Call, log);
+        il.Emit(OpCodes.Br, done);
+
+        il.Append(reportCount);
+        il.Emit(OpCodes.Ldloc, cardManager);
+        il.Emit(OpCodes.Ldfld, available);
+        il.Emit(OpCodes.Callvirt, getCount);
+        il.Emit(OpCodes.Box, module.TypeSystem.Int32);
+        il.Emit(OpCodes.Call, concat);
+        il.Emit(OpCodes.Call, log);
+        il.Append(done);
     }
 
     private static MethodDefinition AddCardRollScaler(ModuleDefinition module, TypeDefinition cards,
