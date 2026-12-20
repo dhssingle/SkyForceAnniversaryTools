@@ -10,6 +10,8 @@ internal static class IniConfiguration
     internal const string VipStage = "VipStage";
     internal const string CardChance = "CardChance";
     internal const string CardStage = "CardStage";
+    internal const string AttackPower = "AttackPower";
+    internal const string AttackSpeed = "AttackSpeed";
     internal const RegexOptions MatchOptions = RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant;
 
     private const string LegacySection = "PartyAnimalRescue";
@@ -21,8 +23,11 @@ internal static class IniConfiguration
 
     internal static void Initialize(string path, string gameData)
     {
-        if (ReadIfPresent(path) != null)
+        if (ReadIfPresent(path) is string existing)
+        {
+            EnsureCombatSettings(path, existing);
             return;
+        }
 
         string legacyFolder = Path.Combine(gameData, LegacySection);
         string? legacyDocument = ReadIfPresent(Path.Combine(legacyFolder, LegacySection + ".ini"));
@@ -31,6 +36,7 @@ internal static class IniConfiguration
             string migrated = Regex.Replace(legacyDocument, @"(^[ \t]*\[)" + LegacySection +
                 "(?=" + SectionEnd + ")", match => match.Groups[1].Value + Section, MatchOptions);
             Replace(path, migrated);
+            EnsureCombatSettings(path, migrated);
             return;
         }
 
@@ -53,9 +59,22 @@ internal static class IniConfiguration
             $"{CardChance}={LegacyValue(CardChance, "Default", 0, 100)}",
             $"; {CardStage} accepts 1-9 or All.",
             $"{CardStage}={LegacyValue(CardStage, "All", 1, RescuePatch.LastCampaignStage)}",
+            $"; {AttackPower} accepts {RescuePatch.MinAttackPowerPercent}-{RescuePatch.MaxAttackPowerPercent} percent (100 = game default).",
+            $"{AttackPower}={RescuePatch.DefaultAttackPowerPercent}",
+            $"; {AttackSpeed} accepts {RescuePatch.MinAttackSpeedPercent}-{RescuePatch.MaxAttackSpeedPercent} percent (100 = game default).",
+            $"{AttackSpeed}={RescuePatch.DefaultAttackSpeedPercent}",
             ""
         };
         Replace(path, string.Join(Environment.NewLine, lines));
+    }
+
+    // Existing installations keep their settings; only add the combat keys when absent.
+    private static void EnsureCombatSettings(string path, string document)
+    {
+        if (string.IsNullOrEmpty(Read(document, AttackPower)))
+            Write(path, AttackPower, RescuePatch.DefaultAttackPowerPercent.ToString(CultureInfo.InvariantCulture));
+        if (string.IsNullOrEmpty(Read(document, AttackSpeed)))
+            Write(path, AttackSpeed, RescuePatch.DefaultAttackSpeedPercent.ToString(CultureInfo.InvariantCulture));
     }
 
     internal static string Read(string document, string key) =>

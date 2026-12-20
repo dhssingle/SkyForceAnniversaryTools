@@ -2,5 +2,8 @@ bin/
 obj/
 .vs/
 publish/
+publish-fd/
 *.exe
 *.pdb
+*.user
+*.suo

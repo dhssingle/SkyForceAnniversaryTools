@@ -12,6 +12,7 @@ internal static class Program
     private const string StageTargetPatchHash = "84E5F84CDA0E185CC0B4AAB6FBF1C69E6574365A8EF50DAD56F181BC60145D77";
     private const string IniPatchHash = "AE2F45660E4C76C0E73785616F612A4E6E593D23141E724B74C75926A4D8410D";
     private const string RenamedPatchHash = "B34B095F02A8524F7FFD84A063F01C4DEE211333B367D9E59AE4773D6D1D281B";
+    private const string PreCombatPatchHash = "87C57AC806D9B453495FCC72C474BA9AA4E594F0EBF1DA480047980A582B906A";
 
     private enum Installation { Original, LegacyPatch, CurrentPatch }
     private sealed class ProgramError(string message) : Exception(message) { }
@@ -30,13 +31,14 @@ internal static class Program
 
             bool validCommand = command switch
             {
-                "count" or "vip" or "card" or "vip-stage" or "card-stage" => args.Length == 2,
-                "status" or "install" or "restore" or "reset" => args.Length <= 1,
+                "count" or "vip" or "card" or "vip-stage" or "card-stage" or "attack-power" or "attack-speed" => args.Length == 2,
+                "status" or "install" or "restore" or "reset" or "cards" => args.Length <= 1,
                 _ => false
             };
             if (!validCommand)
-                throw new ProgramError("Invalid command. Run SkyForceAnniversaryTools.exe with status, install, restore (alias reset), count <1-20>, " +
-                    "vip <0-100|default>, card <0-100|default>, vip-stage <1-9|random>, or card-stage <1-9|all>.");
+                throw new ProgramError("Invalid command. Run SkyForceAnniversaryTools.exe with status, install, restore (alias reset), cards, count <1-20>, " +
+                    "vip <0-100|default>, card <0-100|default>, vip-stage <1-9|random>, card-stage <1-9|all>, " +
+                    "attack-power <10-100000>, or attack-speed <10-1000>.");
 
             using var installationLock = new Mutex(false, @"Local\SkyForceAnniversary.PartyAnimalRescue");
             string? input = args.Length == 2 ? args[1] : null;
@@ -80,6 +82,9 @@ internal static class Program
                     "5" => "card",
                     "6" => "vip-stage",
                     "7" => "card-stage",
+                    "8" => "cards",
+                    "9" => "attack-power",
+                    "10" => "attack-speed",
                     _ => null
                 };
                 if (operation == null)
@@ -95,6 +100,11 @@ internal static class Program
                 catch (Exception error) when (error is ProgramError or IOException or UnauthorizedAccessException)
                 {
                     PrintError(error);
+                }
+                if (operation == "cards")
+                {
+                    Console.WriteLine("Press Enter to return to the menu.");
+                    Console.ReadLine();
                 }
                 Console.WriteLine();
             }
@@ -147,6 +157,8 @@ internal static class Program
         Console.WriteLine($"VIP target stage: {FormatStage(ReadSavedNumber(config, IniConfiguration.VipStage, 0, 1, RescuePatch.LastCampaignStage), "Random unlocked stage")}.");
         Console.WriteLine($"Card drop chance: {FormatChance(ReadSavedNumber(config, IniConfiguration.CardChance, RescuePatch.DefaultChance, 0, 100))}.");
         Console.WriteLine($"Card drop target: {FormatStage(ReadSavedNumber(config, IniConfiguration.CardStage, 0, 1, RescuePatch.LastCampaignStage), "All campaign stages")}.");
+        Console.WriteLine($"Attack power: {ReadSavedNumber(config, IniConfiguration.AttackPower, RescuePatch.DefaultAttackPowerPercent, RescuePatch.MinAttackPowerPercent, RescuePatch.MaxAttackPowerPercent)}% of the game's normal damage.");
+        Console.WriteLine($"Attack speed: {ReadSavedNumber(config, IniConfiguration.AttackSpeed, RescuePatch.DefaultAttackSpeedPercent, RescuePatch.MinAttackSpeedPercent, RescuePatch.MaxAttackSpeedPercent)}% of the game's normal auto-fire rate.");
     }
 
     private static void PrintMenu(Installation state)
@@ -160,6 +172,9 @@ internal static class Program
         Console.WriteLine("5  Set card drop chance");
         Console.WriteLine("6  Set VIP target stage");
         Console.WriteLine("7  Set card drop target stage");
+        Console.WriteLine("8  Show remaining card drops by stage and difficulty");
+        Console.WriteLine("9  Set attack power percentage");
+        Console.WriteLine("10 Set attack speed percentage");
         Console.WriteLine("0  Exit");
         Console.Write("Choose an option: ");
     }
@@ -194,7 +209,31 @@ internal static class Program
                 SetStage(configPath, IniConfiguration.CardStage, interactive, input, state, "Card drop target", "All", "All campaign stages",
                     "The change applies the next time you start a campaign stage. An uncollected card must be available for the stage and difficulty.");
                 break;
+            case "cards":
+                CardAvailability.Show();
+                break;
+            case "attack-power":
+                SetPercent(configPath, IniConfiguration.AttackPower, interactive, input, state, "Attack power",
+                    RescuePatch.MinAttackPowerPercent, RescuePatch.MaxAttackPowerPercent);
+                break;
+            case "attack-speed":
+                SetPercent(configPath, IniConfiguration.AttackSpeed, interactive, input, state, "Attack speed",
+                    RescuePatch.MinAttackSpeedPercent, RescuePatch.MaxAttackSpeedPercent);
+                break;
         }
+    }
+
+    private static void SetPercent(string path, string key, bool interactive, string? text, Installation state,
+        string name, int minimum, int maximum)
+    {
+        int? percent = ReadSetting(interactive, text, minimum, maximum);
+        if (!percent.HasValue)
+            return;
+
+        IniConfiguration.Write(path, key, percent.Value.ToString(CultureInfo.InvariantCulture));
+        Console.WriteLine($"{name} set to {percent.Value}% of the game's normal value. " + (state == Installation.CurrentPatch
+            ? "The change applies the next time you start a stage."
+            : "Install the latest game patch to use this setting."));
     }
 
     private static void PrintError(Exception error)
@@ -306,7 +345,7 @@ internal static class Program
             return Installation.Original;
 
         if (hasBackup && (currentHash is LegacyPatchHash or PilotCountPatchHash or ProbabilityPatchHash or
-            StageTargetPatchHash or IniPatchHash or RenamedPatchHash))
+            StageTargetPatchHash or IniPatchHash or RenamedPatchHash or PreCombatPatchHash))
             return Installation.LegacyPatch;
         if (hasBackup && currentHash == Convert.ToHexString(SHA256.HashData(RescuePatch.Create(backup))))
             return Installation.CurrentPatch;

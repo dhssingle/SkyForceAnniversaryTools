@@ -45,6 +45,7 @@ internal static partial class RescuePatch
         atCollection.InsertBefore(pickupKey, atCollection.Create(OpCodes.Brtrue, collectionEvent));
 
         ApplyProbabilitySettings(module, manager, stageStart);
+        ApplyCombatSettings(module, manager, stageStart);
 
         using var image = new MemoryStream();
         module.Write(image, new WriterParameters { Timestamp = 0 });
